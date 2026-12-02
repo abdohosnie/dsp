@@ -1,0 +1,10 @@
+# Strictly allowed academic DSP project dependencies.
+# DO NOT add prebuilt denoising or high-level audio libraries
+# (NO noisereduce, librosa, pydub, torchaudio, soundfile, etc.).
+# scipy is permitted ONLY for scipy.io.wavfile to read/write .wav files.
+fastapi
+uvicorn[standard]
+python-multipart
+numpy
+scipy
+pytest
