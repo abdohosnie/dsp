@@ -106,20 +106,32 @@ function WaveformCanvas({
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
+    if (!el || !waveform) return;
+
+    const updateSize = (width: number, height: number) => {
+      const nextW = Math.floor(width);
+      const nextH = Math.floor(height);
+      if (nextW > 0 && nextH > 0) {
+        setSize((prev) =>
+          prev.width === nextW && prev.height === nextH
+            ? prev
+            : { width: nextW, height: nextH },
+        );
+      }
+    };
+
+    const initialRect = el.getBoundingClientRect();
+    updateSize(initialRect.width, initialRect.height);
 
     const observer = new ResizeObserver((entries) => {
       const rect = entries[0]?.contentRect;
       if (rect) {
-        setSize({
-          width: Math.floor(rect.width),
-          height: Math.floor(rect.height),
-        });
+        updateSize(rect.width, rect.height);
       }
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [waveform]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

@@ -2,6 +2,8 @@
 
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
+  AlertCircleIcon,
+  CheckmarkCircle02Icon,
   RotateLeft01Icon,
   SlidersHorizontalIcon,
   SparklesIcon,
@@ -15,6 +17,12 @@ import {
 } from "@/components/ui";
 import type { EnhancementMethod, EnhancementParams } from "@/types/dsp";
 
+export interface EnhanceButtonFeedback {
+  type: "success" | "error";
+  label: string;
+  detail?: string;
+}
+
 export interface ParameterControlsProps {
   /** Current DSP enhancement parameter values (unset until user chooses). */
   params: Partial<EnhancementParams>;
@@ -26,6 +34,8 @@ export interface ParameterControlsProps {
   isProcessing?: boolean;
   /** Whether a noisy `.wav` file is currently loaded. */
   hasFile?: boolean;
+  /** Inline feedback shown directly on/below the Enhance button after a run. */
+  feedback?: EnhanceButtonFeedback | null;
 }
 
 const FRAME_SIZE_OPTIONS = [256, 512, 1024, 2048] as const;
@@ -68,6 +78,7 @@ export function ParameterControls({
   onEnhance,
   isProcessing = false,
   hasFile = false,
+  feedback = null,
 }: ParameterControlsProps) {
   const hasAnyParam = Object.values(params).some((v) => v !== undefined);
   const complete = isParamsComplete(params);
@@ -313,18 +324,47 @@ export function ParameterControls({
           </div>
         </div>
 
-        {/* Enhance CTA (Custom Button) */}
+        {/* Enhance CTA (Custom Button with live status feedback) */}
         <div className="pt-1">
           <Button
-            variant="primary"
+            variant={
+              !isProcessing && feedback?.type === "error"
+                ? "danger"
+                : "primary"
+            }
             size="md"
             fullWidth
             loading={isProcessing}
             disabled={!canSubmit}
             onClick={onEnhance}
+            className={
+              !isProcessing && feedback?.type === "success"
+                ? "border-emerald-500 bg-emerald-500 text-black hover:border-emerald-400 hover:bg-emerald-400"
+                : ""
+            }
           >
             {isProcessing ? (
               <span>Processing DSP Pipeline...</span>
+            ) : feedback?.type === "error" ? (
+              <>
+                <HugeiconsIcon
+                  icon={AlertCircleIcon}
+                  size={16}
+                  strokeWidth={1.75}
+                  shapeRendering="geometricPrecision"
+                />
+                <span>{feedback.label}</span>
+              </>
+            ) : feedback?.type === "success" ? (
+              <>
+                <HugeiconsIcon
+                  icon={CheckmarkCircle02Icon}
+                  size={16}
+                  strokeWidth={1.75}
+                  shapeRendering="geometricPrecision"
+                />
+                <span>{feedback.label}</span>
+              </>
             ) : (
               <>
                 <HugeiconsIcon
@@ -338,7 +378,20 @@ export function ParameterControls({
             )}
           </Button>
 
-          {!isProcessing && (!hasFile || !complete) && (
+          {!isProcessing && feedback?.detail && (
+            <p
+              className={[
+                "mt-2 text-center text-[11px]",
+                feedback.type === "error"
+                  ? "text-red-400"
+                  : "text-emerald-400",
+              ].join(" ")}
+            >
+              {feedback.detail}
+            </p>
+          )}
+
+          {!isProcessing && !feedback && (!hasFile || !complete) && (
             <p className="mt-2 text-center text-[11px] text-neutral-500">
               {!hasFile
                 ? "Upload a noisy .wav file to begin."

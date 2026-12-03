@@ -12,6 +12,7 @@ import { AudioUploader } from "@/components/AudioUploader";
 import {
   isParamsComplete,
   ParameterControls,
+  type EnhanceButtonFeedback,
 } from "@/components/ParameterControls";
 import { AudioComparisonPlayer } from "@/components/AudioComparisonPlayer";
 import { MetricsPanel } from "@/components/MetricsPanel";
@@ -39,6 +40,8 @@ export default function HomePage() {
   const [metrics, setMetrics] = useState<EvaluationMetrics | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [buttonFeedback, setButtonFeedback] =
+    useState<EnhanceButtonFeedback | null>(null);
   const [backendHealth, setBackendHealth] =
     useState<BackendHealthState>("checking");
 
@@ -77,6 +80,7 @@ export default function HomePage() {
     setEnhancedAudioUrl(null);
     setMetrics(null);
     setErrorBanner(null);
+    setButtonFeedback(null);
 
     if (file) {
       const url = URL.createObjectURL(file);
@@ -87,11 +91,17 @@ export default function HomePage() {
     }
   };
 
+  const handleParamsChange = (nextParams: Partial<EnhancementParams>) => {
+    setParams(nextParams);
+    setButtonFeedback(null);
+  };
+
   const handleEnhance = async () => {
     if (!selectedFile || !isParamsComplete(params)) return;
 
     setIsProcessing(true);
     setErrorBanner(null);
+    setButtonFeedback(null);
 
     try {
       const response = await enhanceAudio(selectedFile, params);
@@ -108,6 +118,11 @@ export default function HomePage() {
       setEnhancedFileName(outName);
       setEnhancedAudioUrl(nextUrl);
       setMetrics(response.metrics);
+      setButtonFeedback({
+        type: "success",
+        label: "Enhanced · Click to Re-run",
+        detail: `Completed in ${response.metrics.processing_time_ms.toFixed(1)} ms`,
+      });
 
       // If a clean reference file is also provided, compute real objective SNR metrics
       if (referenceFile) {
@@ -133,12 +148,23 @@ export default function HomePage() {
     } catch (err) {
       if (err instanceof ApiError) {
         const prefix = err.status ? `Backend HTTP ${err.status}: ` : "";
-        setErrorBanner(`${prefix}${err.message}`);
+        const fullMsg = `${prefix}${err.message}`;
+        setErrorBanner(fullMsg);
+        setButtonFeedback({
+          type: "error",
+          label: err.status ? `Failed (HTTP ${err.status}) · Retry` : "Backend Offline · Retry",
+          detail: err.message,
+        });
         if (err.status === null) setBackendHealth("offline");
       } else {
-        setErrorBanner(
-          err instanceof Error ? err.message : "Unexpected error during enhancement.",
-        );
+        const msg =
+          err instanceof Error ? err.message : "Unexpected error during enhancement.";
+        setErrorBanner(msg);
+        setButtonFeedback({
+          type: "error",
+          label: "Enhancement Failed · Retry",
+          detail: msg,
+        });
       }
     } finally {
       setIsProcessing(false);
@@ -237,10 +263,11 @@ export default function HomePage() {
           />
           <ParameterControls
             params={params}
-            onChange={setParams}
+            onChange={handleParamsChange}
             onEnhance={() => void handleEnhance()}
             isProcessing={isProcessing}
             hasFile={selectedFile !== null}
+            feedback={buttonFeedback}
           />
         </div>
 
