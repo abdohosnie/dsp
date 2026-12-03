@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Google+Sans:opsz,wght@17..18,400..700&family=Google+Sans+Code:wght@400..700&display=swap");
 @import "tailwindcss";
 
 :root {
@@ -8,16 +9,29 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: "Google Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "Google Sans Code", ui-monospace, SFMono-Regular, monospace;
 }
 
 html,
 body {
   background-color: #000000;
   color: #ffffff;
+  color-scheme: dark;
 }
 
 body {
-  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+  font-family: "Google Sans", system-ui, -apple-system, sans-serif;
+}
+
+/* Strip native browser number input spin arrows so custom steppers are used cleanly */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
 }

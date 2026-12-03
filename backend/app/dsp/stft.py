@@ -13,7 +13,7 @@ def create_window(frame_size: int, window_type: str = "hann") -> np.ndarray:
     Returns:
         1-D `np.ndarray` of shape `(frame_size,)` and dtype `np.float32`.
 
-    TODO (DSP Core Engineer):
+    TODO (Member 1 - STFT & Reconstruction):
         1. Validate `frame_size > 0` and normalize `window_type.lower()`.
         2. Construct sample index array `n = np.arange(frame_size, dtype=np.float64)`.
         3. Implement periodic/symmetric window formulas from scratch (do NOT use `scipy.signal.get_window`):
@@ -44,7 +44,7 @@ def stft(
         2-D complex `np.ndarray` of shape `(num_freq_bins, num_frames)` where
         `num_freq_bins = frame_size // 2 + 1`.
 
-    TODO (DSP Core Engineer):
+    TODO (Member 1 - STFT & Reconstruction):
         1. Validate `signal.ndim == 1`, `len(window) == frame_size`, and `0 < hop_size <= frame_size`.
         2. Pad the end (and optionally start) of `signal` with zeros so all samples
            are covered evenly by the last frame.
@@ -74,7 +74,7 @@ def istft(
     Returns:
         1-D reconstructed time-domain signal of shape `(original_length,)` as `np.float32`.
 
-    TODO (DSP Core Engineer):
+    TODO (Member 1 - STFT & Reconstruction):
         1. Derive `frame_size = len(window)` and `num_frames = stft_matrix.shape[1]`.
         2. Allocate an output buffer and a window-squared normalization buffer of length
            `(num_frames - 1) * hop_size + frame_size`.

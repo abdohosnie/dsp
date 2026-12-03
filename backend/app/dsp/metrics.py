@@ -13,7 +13,7 @@ def calculate_snr(clean: np.ndarray, processed: np.ndarray) -> float:
     Returns:
         Global SNR in dB: `10 * log10(sum(clean^2) / sum((clean - processed)^2))`.
 
-    TODO (Evaluation & QA Engineer):
+    TODO (Member 4 - Metrics & DSP Pipeline):
         1. Validate that `clean` and `processed` are 1-D arrays; truncate both to
            `min(len(clean), len(processed))` if lengths differ slightly.
         2. Compute residual noise `noise = clean - processed`.
@@ -41,7 +41,7 @@ def calculate_segmental_snr(
     Returns:
         Mean segmental SNR in dB averaged over active speech frames.
 
-    TODO (Evaluation & QA Engineer):
+    TODO (Member 4 - Metrics & DSP Pipeline):
         1. Align `clean` and `processed` to equal length and split into non-overlapping
            (or 50% overlapping) frames of length `frame_size`.
         2. Skip silent reference frames whose energy is below a small threshold.

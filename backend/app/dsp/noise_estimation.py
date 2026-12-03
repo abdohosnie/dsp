@@ -18,7 +18,7 @@ def estimate_initial_noise(
         1-D `np.ndarray` of shape `(num_freq_bins,)` representing initial noise
         power spectral density `|N(k)|^2`.
 
-    TODO (Noise & VAD Engineer):
+    TODO (Member 2 - Audio I/O & Noise Estimation):
         1. Clamp `n_frames = min(num_init_frames, magnitude_spec.shape[1])` and validate `n_frames > 0`.
         2. Compute frame power spectra `power_spec = magnitude_spec[:, :n_frames] ** 2`.
         3. Average across the time axis (`axis=1`) to obtain the initial noise PSD vector.
@@ -43,7 +43,7 @@ def detect_voice_activity(
     Returns:
         `True` if speech activity is detected in the frame, `False` if noise-only.
 
-    TODO (Noise & VAD Engineer):
+    TODO (Member 2 - Audio I/O & Noise Estimation):
         1. Compute frame energy / a-posteriori SNR metric, e.g.:
            - Total energy ratio: `np.sum(frame_power) / (np.sum(noise_power) + 1e-10)`
            - Or mean log-SNR across frequency bins:
@@ -70,7 +70,7 @@ def update_noise_estimate(
     Returns:
         1-D updated noise PSD estimate `N_new(k)` of shape `(num_freq_bins,)`.
 
-    TODO (Noise & VAD Engineer):
+    TODO (Member 2 - Audio I/O & Noise Estimation):
         1. Validate `0.0 <= alpha <= 1.0` and matching array shapes.
         2. Apply first-order recursive (exponential) smoothing:
            `updated = alpha * current_noise_power + (1.0 - alpha) * frame_power`.

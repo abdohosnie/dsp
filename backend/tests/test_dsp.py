@@ -3,11 +3,11 @@
 import pytest
 
 
-@pytest.mark.skip(reason="TODO: Implement create_window, stft, and istft in app/dsp/stft.py")
+@pytest.mark.skip(reason="TODO (Member 1): Implement create_window, stft, and istft in app/dsp/stft.py")
 def test_stft_istft_reconstruction() -> None:
     """Verify STFT -> iSTFT achieves near-perfect signal reconstruction.
 
-    TODO (DSP Core Engineer):
+    TODO (Member 1 - STFT & Reconstruction):
         1. Generate a synthetic test signal (e.g., sum of sinusoids or random float32 noise)
            of length ~16000 samples (1 second at 16 kHz).
         2. Create a Hann window of size 512 with hop_size 256 (50% overlap).
@@ -19,11 +19,11 @@ def test_stft_istft_reconstruction() -> None:
     raise NotImplementedError
 
 
-@pytest.mark.skip(reason="TODO: Implement noise estimation and VAD in app/dsp/noise_estimation.py")
+@pytest.mark.skip(reason="TODO (Member 2): Implement noise estimation and VAD in app/dsp/noise_estimation.py")
 def test_noise_estimation_adaptation() -> None:
     """Verify noise PSD tracks non-stationary noise during non-speech frames.
 
-    TODO (Noise & VAD Engineer):
+    TODO (Member 2 - Audio I/O & Noise Estimation):
         1. Create a synthetic power spectrogram whose noise floor steps up halfway through
            without speech bursts.
         2. Run `estimate_initial_noise`, `detect_voice_activity`, and `update_noise_estimate`.
@@ -33,11 +33,11 @@ def test_noise_estimation_adaptation() -> None:
     raise NotImplementedError
 
 
-@pytest.mark.skip(reason="TODO: Implement filters and SNR metrics in app/dsp/filters.py and metrics.py")
+@pytest.mark.skip(reason="TODO (Member 3 & Member 4): Implement filters and SNR metrics in app/dsp/filters.py and metrics.py")
 def test_snr_improvement_on_synthetic_noisy_signal() -> None:
     """Verify spectral subtraction and Wiener filtering improve SNR on noisy audio.
 
-    TODO (Enhancement Filter & Evaluation Engineers):
+    TODO (Member 3 & Member 4 - Filters & Metrics):
         1. Synthesize a clean speech-like signal (e.g., harmonic tones with silent intro)
            and add stationary white Gaussian noise at a known target input SNR (e.g., 5 dB).
         2. Run both `spectral_subtraction` and `wiener_filter` through STFT/iSTFT.

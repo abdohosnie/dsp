@@ -22,7 +22,7 @@ def spectral_subtraction(
     Returns:
         2-D enhanced magnitude spectrogram `|S_hat(k, t)|` of shape `(num_freq_bins, num_frames)`.
 
-    TODO (Enhancement Filter Engineer):
+    TODO (Member 3 - Enhancement Filters):
         1. Broadcast `noise_power_spec` to `(num_freq_bins, num_frames)` if it is 1-D.
         2. Compute noisy power spectrum `Y_power = magnitude_spec ** 2`.
         3. Subtract scaled noise power:
@@ -54,7 +54,7 @@ def wiener_filter(
     Returns:
         2-D enhanced magnitude spectrogram `|S_hat(k, t)|` of shape `(num_freq_bins, num_frames)`.
 
-    TODO (Enhancement Filter Engineer):
+    TODO (Member 3 - Enhancement Filters):
         1. Broadcast `noise_power_spec` to `(num_freq_bins, num_frames)` if it is 1-D.
         2. Compute noisy power `Y_power = magnitude_spec ** 2`.
         3. Compute a-posteriori SNR:

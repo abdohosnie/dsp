@@ -20,7 +20,7 @@ def load_wav(file_bytes: bytes) -> tuple[int, np.ndarray]:
         A tuple `(sample_rate, signal)` where `sample_rate` is in Hz and
         `signal` is a 1-D `np.ndarray` of dtype `np.float32` in `[-1.0, 1.0]`.
 
-    TODO (DSP Core Engineer):
+    TODO (Member 2 - Audio I/O & Noise Estimation):
         1. Wrap `file_bytes` in `io.BytesIO(file_bytes)` and call `wavfile.read(...)`.
         2. Handle integer PCM dtypes (`int16`, `int32`, `uint8`) and float PCM (`float32`, `float64`):
            - Convert to `np.float32` and scale to `[-1.0, 1.0]` based on dtype bit depth.
@@ -43,7 +43,7 @@ def save_wav(sample_rate: int, signal: np.ndarray) -> bytes:
     Returns:
         Raw bytes representing a valid 16-bit signed PCM `.wav` file.
 
-    TODO (DSP Core Engineer):
+    TODO (Member 2 - Audio I/O & Noise Estimation):
         1. Ensure `signal` is a 1-D float array and replace any NaN/Inf values safely.
         2. Prevent clipping: either normalize if `max(abs(signal)) > 1.0` or clip to `[-1.0, 1.0]`
            using `np.clip(signal, -1.0, 1.0)`.

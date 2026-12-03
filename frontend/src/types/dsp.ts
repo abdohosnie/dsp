@@ -24,10 +24,39 @@ export interface EnhancementResponse {
   metrics: EvaluationMetrics;
 }
 
-export const DEFAULT_ENHANCEMENT_PARAMS: EnhancementParams = {
-  method: "wiener",
-  frame_size: 512,
-  hop_size: 256,
-  alpha: 0.9,
-  spectral_floor: 0.05,
-};
+export interface AudioFileMetadata {
+  name: string;
+  sizeBytes: number;
+  durationSec: number;
+  sampleRate: number;
+  channels: number;
+}
+
+export type BackendHealthState = "checking" | "online" | "offline";
+
+export type CheckStatus = "ready" | "not_implemented" | "error";
+
+export interface HealthCheckItem {
+  name: string;
+  module: string;
+  file: string;
+  status: CheckStatus;
+  error: string | null;
+}
+
+export interface HealthSummary {
+  total: number;
+  ready: number;
+  not_implemented: number;
+  error: number;
+}
+
+export interface BackendHealthReport {
+  reachable: boolean;
+  backendUrl: string;
+  status: string;
+  timestamp: string;
+  summary: HealthSummary | null;
+  checks: HealthCheckItem[];
+  connectionError: string | null;
+}

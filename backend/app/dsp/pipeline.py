@@ -23,7 +23,7 @@ def run_enhancement_pipeline(
         A tuple `(enhanced_wav_bytes, metrics_dict)` where `metrics_dict` matches
         the fields of `EvaluationMetrics` (at minimum `processing_time_ms`).
 
-    TODO (Backend API Engineer):
+    TODO (Member 4 - Metrics & DSP Pipeline):
         1. Start a high-resolution timer using `time.perf_counter()`.
         2. Load mono normalized audio: `sample_rate, signal = load_wav(file_bytes)`.
         3. Build analysis/synthesis window: `window = create_window(params.frame_size, "hann")`.
