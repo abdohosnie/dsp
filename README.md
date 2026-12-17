@@ -8,9 +8,11 @@ A university Digital Signal Processing (DSP) monorepo implementing **single-chan
 
 ### Option A: Standalone Windows Executable (No Python or Node.js Required)
 
-1. Open the release folder (`dist_release/`) containing `SpeechEnhancementDSP.exe` and `samples/`.
-2. **Double-click `SpeechEnhancementDSP.exe`** — the app starts locally and automatically opens the full workbench in your browser at `http://127.0.0.1:8000`.
-3. Drop `samples/noisy_fan_speech_sample.wav` into **Audio Input (.wav)**, optionally load `samples/clean_speech_sample.wav` as the clean reference for SNR metrics, click **Load Schema Defaults**, and click **Enhance Audio**.
+1. Download **`SpeechEnhancementDSP.exe`** (or the release archive) from the **[GitHub Releases (`v1.0-milestone1`)](https://github.com/abdohosnie/dsp/releases/latest)** page.
+2. **Double-click `SpeechEnhancementDSP.exe`** — the app starts locally and automatically opens the full workbench in your default browser at `http://127.0.0.1:8000` (and `/health` for live 15/15 diagnostics).
+3. Drop `samples/commentary_noisy_fan.wav` (real speech + stationary fan noise) or `samples/noisy_fan_speech_sample.wav` into **Audio Input (.wav)**.
+4. *(Optional)* Expand **Optional Clean Reference (.wav)** and select `samples/commentary_clean.wav` (or `samples/clean_speech_sample.wav`) to compute before/after **Input SNR**, **Output SNR**, and **Segmental SNR**.
+5. Pick **Spectral Subtraction** (or **Wiener Filter**) — use `Frame Size = 2048` / `Hop Size = 1024` for the `44.1 kHz` commentary clip (or click **Load Schema Defaults** for the `16 kHz` fixture) — and click **Enhance Audio**.
 
 To rebuild the standalone `.exe` from source (Windows PowerShell):
 ```powershell
@@ -121,11 +123,16 @@ Both the frontend and backend enforce strict input guardrails:
 dsp/
 ├── README.md
 ├── .gitignore
-├── samples/                         # Demo WAV files (clean + stationary fan noise)
+├── scripts/
+│   └── build_exe.ps1                # One-command PyInstaller standalone Windows .exe builder
+├── samples/                         # Demo WAV files (real speech + synthetic fan-noise pairs)
+│   ├── commentary_clean.wav
+│   ├── commentary_noisy_fan.wav
 │   ├── clean_speech_sample.wav
 │   └── noisy_fan_speech_sample.wav
 ├── backend/
 │   ├── requirements.txt
+│   ├── run_desktop.py               # Standalone .exe entry point (serves UI + opens browser)
 │   ├── app/
 │   │   ├── main.py                  # FastAPI app, CORS, middleware, and live GET /health DSP probes
 │   │   ├── api/
