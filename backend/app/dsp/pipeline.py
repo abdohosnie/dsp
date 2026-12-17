@@ -1,46 +1,136 @@
+
 """End-to-end single-channel speech enhancement DSP pipeline orchestrator."""
 
+import time
 from typing import Any
 
+import numpy as np
+
 from app.schemas.audio import EnhancementParams
+
+from app.dsp.io_utils import load_wav, save_wav
+from app.dsp.stft import create_window, stft, istft
+from app.dsp.noise_estimation import (
+    estimate_initial_noise,
+    detect_voice_activity,
+    update_noise_estimate,
+)
+from app.dsp.filters import spectral_subtraction, wiener_filter
+
+
+# VAD threshold: minimum frame-to-noise power ratio.
+VAD_THRESHOLD = 3.0
 
 
 def run_enhancement_pipeline(
     file_bytes: bytes,
     params: EnhancementParams,
 ) -> tuple[bytes, dict[str, Any]]:
-    """Run the full single-channel speech enhancement pipeline on a WAV payload.
+    """Run the full single-channel speech enhancement pipeline."""
 
-    Pipeline stages:
-        `load_wav` -> `stft` -> `noise_estimation` -> selected filter -> `istft` -> `save_wav`
+    start_time = time.perf_counter()
 
-    Args:
-        file_bytes: Raw bytes of the input noisy `.wav` file.
-        params: Validated `EnhancementParams` controlling framing, noise adaptation,
-            and filter selection.
+    # 1. Load and normalize the input WAV audio.
+    sample_rate, signal = load_wav(file_bytes)
 
-    Returns:
-        A tuple `(enhanced_wav_bytes, metrics_dict)` where `metrics_dict` matches
-        the fields of `EvaluationMetrics` (at minimum `processing_time_ms`).
+    # 2. Create the analysis/synthesis window.
+    window = create_window(params.frame_size, "hann")
 
-    TODO (Member 4 - Metrics & DSP Pipeline):
-        1. Start a high-resolution timer using `time.perf_counter()`.
-        2. Load mono normalized audio: `sample_rate, signal = load_wav(file_bytes)`.
-        3. Build analysis/synthesis window: `window = create_window(params.frame_size, "hann")`.
-        4. Compute STFT: `stft_matrix = stft(signal, params.frame_size, params.hop_size, window)`.
-        5. Separate magnitude `mag = np.abs(stft_matrix)` and phase `phase = np.angle(stft_matrix)`.
-        6. Estimate initial noise PSD with `estimate_initial_noise(mag)` and iterate over
-           frames using `detect_voice_activity()` + `update_noise_estimate(..., alpha=params.alpha)`
-           to build a time-varying `noise_power_spec` matrix of shape `(num_freq_bins, num_frames)`.
-        7. Apply the selected filter:
-           - If `params.method == "spectral_subtraction"`: call `spectral_subtraction(...)`.
-           - If `params.method == "wiener"`: call `wiener_filter(..., min_gain=params.spectral_floor)`.
-        8. Recombine enhanced magnitude with noisy phase:
-           `enhanced_stft = enhanced_mag * np.exp(1j * phase)`.
-        9. Reconstruct time-domain audio via `istft(enhanced_stft, params.hop_size, window, len(signal))`.
-        10. Encode to WAV bytes via `save_wav(sample_rate, enhanced_signal)`.
-        11. Stop timer, compute `processing_time_ms = (end - start) * 1000.0`, and return
-            `(enhanced_wav_bytes, {"input_snr_db": None, "output_snr_db": None, "segmental_snr_db": None, "processing_time_ms": processing_time_ms})`.
-    """
-    _ = (file_bytes, params)
-    raise NotImplementedError("TODO: Implement run_enhancement_pipeline() in pipeline.py")
+    # 3. Convert the signal into the frequency domain.
+    stft_matrix = stft(
+        signal,
+        params.frame_size,
+        params.hop_size,
+        window,
+    )
+
+    # 4. Separate magnitude and phase.
+    mag = np.abs(stft_matrix)
+    phase = np.angle(stft_matrix)
+
+    # 5. Estimate the initial noise power spectrum.
+    initial_noise = estimate_initial_noise(mag)
+
+    current_noise = initial_noise.copy()
+
+    num_freq_bins, num_frames = mag.shape
+
+    # Store a noise estimate for every STFT frame.
+    noise_power_spec = np.zeros(
+        (num_freq_bins, num_frames),
+        dtype=np.float64,
+    )
+
+    # 6. Update noise estimation frame by frame.
+    for frame_index in range(num_frames):
+
+        frame_power = mag[:, frame_index] ** 2
+
+        # True means speech is detected.
+        is_voice = detect_voice_activity(
+            frame_power,
+            current_noise,
+            VAD_THRESHOLD,
+        )
+
+        # Update the noise estimate only during non-speech frames.
+        if not is_voice:
+            current_noise = update_noise_estimate(
+                current_noise,
+                frame_power,
+                params.alpha,
+            )
+
+        noise_power_spec[:, frame_index] = current_noise
+
+    # 7. Apply the selected enhancement algorithm.
+    if params.method == "spectral_subtraction":
+
+        enhanced_mag = spectral_subtraction(
+            mag,
+            noise_power_spec,
+            over_subtraction=params.alpha,
+            spectral_floor=params.spectral_floor,
+        )
+
+    elif params.method == "wiener":
+
+        enhanced_mag = wiener_filter(
+            mag,
+            noise_power_spec,
+            min_gain=params.spectral_floor,
+        )
+
+    else:
+        raise ValueError(f"Unsupported enhancement method: {params.method}")
+
+    # 8. Reconstruct the complex STFT using the original noisy phase.
+    enhanced_stft = enhanced_mag * np.exp(1j * phase)
+
+    # 9. Convert the enhanced signal back to the time domain.
+    enhanced_signal = istft(
+        enhanced_stft,
+        params.hop_size,
+        window,
+        len(signal),
+    )
+
+    # 10. Encode the enhanced signal as WAV bytes.
+    enhanced_wav_bytes = save_wav(
+        sample_rate,
+        enhanced_signal,
+    )
+
+    # 11. Calculate total processing time.
+    end_time = time.perf_counter()
+
+    processing_time_ms = (end_time - start_time) * 1000.0
+
+    metrics = {
+        "input_snr_db": None,
+        "output_snr_db": None,
+        "segmental_snr_db": None,
+        "processing_time_ms": processing_time_ms,
+    }
+
+    return enhanced_wav_bytes, metrics
