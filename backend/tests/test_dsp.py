@@ -1,48 +1,120 @@
-"""Pytest test stubs for verifying from-scratch DSP modules."""
+"""Pytest tests for the from-scratch DSP modules.
 
+Member 2 owns the noise-estimation test and the WAV I/O tests below.
+Tests belonging to other members remain as stubs until their modules are ready.
+"""
+
+import io
+
+import numpy as np
 import pytest
+from scipy.io import wavfile
+
+from app.dsp.io_utils import load_wav, save_wav
+from app.dsp.noise_estimation import (
+    detect_voice_activity,
+    estimate_initial_noise,
+    update_noise_estimate,
+)
 
 
-@pytest.mark.skip(reason="TODO (Member 1): Implement create_window, stft, and istft in app/dsp/stft.py")
+@pytest.mark.skip(
+    reason="TODO (Member 1): Implement create_window, stft, and istft in app/dsp/stft.py"
+)
 def test_stft_istft_reconstruction() -> None:
-    """Verify STFT -> iSTFT achieves near-perfect signal reconstruction.
-
-    TODO (Member 1 - STFT & Reconstruction):
-        1. Generate a synthetic test signal (e.g., sum of sinusoids or random float32 noise)
-           of length ~16000 samples (1 second at 16 kHz).
-        2. Create a Hann window of size 512 with hop_size 256 (50% overlap).
-        3. Compute `spec = stft(signal, 512, 256, window)` and
-           `reconstructed = istft(spec, 256, window, len(signal))`.
-        4. Assert `reconstructed.shape == signal.shape` and
-           `np.allclose(signal, reconstructed, atol=1e-5)` (or SNR > 80 dB).
-    """
+    """Verify STFT -> iSTFT achieves near-perfect signal reconstruction."""
     raise NotImplementedError
 
 
-@pytest.mark.skip(reason="TODO (Member 2): Implement noise estimation and VAD in app/dsp/noise_estimation.py")
 def test_noise_estimation_adaptation() -> None:
-    """Verify noise PSD tracks non-stationary noise during non-speech frames.
+    """Verify VAD separates speech bursts and noise PSD follows a noise-level step."""
+    # Four frequency bins. The first frames establish a unit-power noise floor.
+    magnitude_spec = np.ones((4, 4), dtype=np.float64)
+    initial_noise = estimate_initial_noise(magnitude_spec, num_init_frames=4)
+    np.testing.assert_allclose(initial_noise, np.ones(4), atol=1e-10)
 
-    TODO (Member 2 - Audio I/O & Noise Estimation):
-        1. Create a synthetic power spectrogram whose noise floor steps up halfway through
-           without speech bursts.
-        2. Run `estimate_initial_noise`, `detect_voice_activity`, and `update_noise_estimate`.
-        3. Assert that VAD returns False during noise-only frames and True during high-energy
-           speech bursts, and that the updated noise PSD converges toward the new noise floor.
-    """
-    raise NotImplementedError
+    # A step in background noise rises from power 1 to power 4. With a
+    # threshold of 5, this step is treated as noise rather than speech.
+    noise_level = initial_noise.copy()
+    for _ in range(12):
+        changed_noise_frame = np.full(4, 4.0)
+        assert (
+            detect_voice_activity(changed_noise_frame, noise_level, threshold=5.0)
+            is False
+        )
+        noise_level = update_noise_estimate(
+            noise_level, changed_noise_frame, alpha=0.5
+        )
+
+    # The adaptive estimate should converge close to the new noise power.
+    np.testing.assert_allclose(noise_level, np.full(4, 4.0), atol=0.01)
+
+    # A strong speech burst is detected and must not be fed into the noise
+    # estimator by the caller.
+    speech_frame = np.full(4, 40.0)
+    assert detect_voice_activity(speech_frame, noise_level, threshold=5.0) is True
+
+    # Verify the smoothing equation and its bounds independently.
+    updated = update_noise_estimate(
+        np.array([2.0, 4.0]), np.array([6.0, 8.0]), alpha=0.75
+    )
+    np.testing.assert_allclose(updated, np.array([3.0, 5.0]), atol=1e-10)
 
 
-@pytest.mark.skip(reason="TODO (Member 3 & Member 4): Implement filters and SNR metrics in app/dsp/filters.py and metrics.py")
+def test_load_wav_downmixes_stereo_and_normalizes() -> None:
+    """Verify stereo int16 input is averaged and normalized to float32."""
+    stereo = np.array(
+        [[32767, 0], [-32768, 16384], [0, -16384]], dtype=np.int16
+    )
+    buffer = io.BytesIO()
+    wavfile.write(buffer, 16000, stereo)
+
+    sample_rate, mono = load_wav(buffer.getvalue())
+
+    assert sample_rate == 16000
+    assert mono.dtype == np.float32
+    assert mono.ndim == 1
+    assert mono.shape == (3,)
+    assert np.all(np.isfinite(mono))
+    assert np.max(np.abs(mono)) <= 1.0
+    np.testing.assert_allclose(
+        mono,
+        np.mean(stereo.astype(np.float32) / 32768.0, axis=1),
+        atol=1e-6,
+    )
+
+
+def test_save_wav_writes_clipped_int16_pcm() -> None:
+    """Verify output is valid 16-bit PCM and samples cannot clip."""
+    signal = np.array(
+        [-1.5, -0.5, 0.0, 0.5, 1.5, np.nan, np.inf], dtype=np.float32
+    )
+    wav_bytes = save_wav(16000, signal)
+
+    sample_rate, decoded = wavfile.read(io.BytesIO(wav_bytes))
+    assert sample_rate == 16000
+    assert decoded.dtype == np.int16
+    assert decoded.shape == signal.shape
+    assert decoded.min() >= -32767
+    assert decoded.max() <= 32767
+    assert decoded[5] == 0
+    assert decoded[6] == 32767
+
+
+def test_noise_estimation_rejects_invalid_inputs() -> None:
+    with pytest.raises(ValueError):
+        estimate_initial_noise(np.ones((4, 0)))
+    with pytest.raises(ValueError):
+        estimate_initial_noise(np.ones((4, 3)), num_init_frames=0)
+    with pytest.raises(ValueError):
+        detect_voice_activity(np.ones(4), np.ones(3), threshold=2.0)
+    with pytest.raises(ValueError):
+        update_noise_estimate(np.ones(4), np.ones(4), alpha=1.5)
+
+
+@pytest.mark.skip(
+    reason="TODO (Member 3 & Member 4): Implement filters and SNR metrics in app/dsp/filters.py and metrics.py"
+)
 def test_snr_improvement_on_synthetic_noisy_signal() -> None:
-    """Verify spectral subtraction and Wiener filtering improve SNR on noisy audio.
-
-    TODO (Member 3 & Member 4 - Filters & Metrics):
-        1. Synthesize a clean speech-like signal (e.g., harmonic tones with silent intro)
-           and add stationary white Gaussian noise at a known target input SNR (e.g., 5 dB).
-        2. Run both `spectral_subtraction` and `wiener_filter` through STFT/iSTFT.
-        3. Compute `input_snr = calculate_snr(clean, noisy)` and
-           `output_snr = calculate_snr(clean, enhanced)`.
-        4. Assert `output_snr > input_snr` and check `calculate_segmental_snr(clean, enhanced, 512)`.
-    """
+    """Verify spectral subtraction and Wiener filtering improve SNR on noisy audio."""
     raise NotImplementedError

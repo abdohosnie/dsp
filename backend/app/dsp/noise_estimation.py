@@ -1,31 +1,45 @@
-"""Noise power spectral density (PSD) estimation and Voice Activity Detection (VAD)."""
+"""Noise power spectral density (PSD) estimation and Voice Activity Detection."""
 
 import numpy as np
+
+_EPS = 1e-10
+
+
+def _as_finite_nonnegative_array(values: np.ndarray, name: str) -> np.ndarray:
+    """Convert input to float64 and validate finite, non-negative values."""
+    array = np.asarray(values, dtype=np.float64)
+    if not np.all(np.isfinite(array)):
+        raise ValueError(f"{name} must contain only finite values.")
+    if np.any(array < 0.0):
+        raise ValueError(f"{name} must contain non-negative power values.")
+    return array
 
 
 def estimate_initial_noise(
     magnitude_spec: np.ndarray,
     num_init_frames: int = 10,
 ) -> np.ndarray:
-    """Estimate the initial noise power spectrum from leading noise-only frames.
+    """Estimate initial noise PSD by averaging leading-frame power spectra."""
+    magnitude = np.asarray(magnitude_spec, dtype=np.float64)
+    if magnitude.ndim != 2:
+        raise ValueError("magnitude_spec must be a 2-D array.")
+    if magnitude.shape[0] == 0 or magnitude.shape[1] == 0:
+        raise ValueError("magnitude_spec must contain frequency bins and frames.")
+    if not np.all(np.isfinite(magnitude)):
+        raise ValueError("magnitude_spec must contain only finite values.")
+    if np.any(magnitude < 0.0):
+        raise ValueError("magnitude_spec must contain non-negative magnitudes.")
+    if isinstance(num_init_frames, bool) or not isinstance(
+        num_init_frames, (int, np.integer)
+    ):
+        raise ValueError("num_init_frames must be a positive integer.")
+    if num_init_frames <= 0:
+        raise ValueError("num_init_frames must be greater than zero.")
 
-    Args:
-        magnitude_spec: 2-D magnitude spectrogram `|X(k, t)|` of shape
-            `(num_freq_bins, num_frames)`.
-        num_init_frames: Number of initial frames assumed to contain only background noise.
-
-    Returns:
-        1-D `np.ndarray` of shape `(num_freq_bins,)` representing initial noise
-        power spectral density `|N(k)|^2`.
-
-    TODO (Member 2 - Audio I/O & Noise Estimation):
-        1. Clamp `n_frames = min(num_init_frames, magnitude_spec.shape[1])` and validate `n_frames > 0`.
-        2. Compute frame power spectra `power_spec = magnitude_spec[:, :n_frames] ** 2`.
-        3. Average across the time axis (`axis=1`) to obtain the initial noise PSD vector.
-        4. Apply a small positive floor (e.g., `1e-10`) to prevent divide-by-zero downstream.
-    """
-    _ = (magnitude_spec, num_init_frames)
-    raise NotImplementedError("TODO: Implement estimate_initial_noise() in noise_estimation.py")
+    n_frames = min(int(num_init_frames), magnitude.shape[1])
+    power_spec = magnitude[:, :n_frames] ** 2
+    noise_psd = np.mean(power_spec, axis=1)
+    return np.maximum(noise_psd, _EPS)
 
 
 def detect_voice_activity(
@@ -33,26 +47,25 @@ def detect_voice_activity(
     noise_power: np.ndarray,
     threshold: float,
 ) -> bool:
-    """Determine whether a single STFT frame contains active speech.
+    """Return True when frame energy is sufficiently above the noise estimate.
 
-    Args:
-        frame_power: 1-D power spectrum `|X(k, t)|^2` of the current frame.
-        noise_power: 1-D current noise power spectrum estimate `|N(k, t)|^2`.
-        threshold: Decision threshold (e.g., linear SNR ratio or dB energy threshold).
-
-    Returns:
-        `True` if speech activity is detected in the frame, `False` if noise-only.
-
-    TODO (Member 2 - Audio I/O & Noise Estimation):
-        1. Compute frame energy / a-posteriori SNR metric, e.g.:
-           - Total energy ratio: `np.sum(frame_power) / (np.sum(noise_power) + 1e-10)`
-           - Or mean log-SNR across frequency bins:
-             `10.0 * np.log10(np.mean(frame_power / (noise_power + 1e-10)))`.
-        2. Compare the computed metric against `threshold`.
-        3. Return `bool(metric > threshold)`.
+    The decision metric is the ratio of total frame power to total estimated
+    noise power. Consequently, ``threshold`` is a linear power ratio (not dB).
     """
-    _ = (frame_power, noise_power, threshold)
-    raise NotImplementedError("TODO: Implement detect_voice_activity() in noise_estimation.py")
+    frame = _as_finite_nonnegative_array(frame_power, "frame_power")
+    noise = _as_finite_nonnegative_array(noise_power, "noise_power")
+
+    if frame.ndim != 1 or noise.ndim != 1:
+        raise ValueError("frame_power and noise_power must be one-dimensional.")
+    if frame.shape != noise.shape:
+        raise ValueError("frame_power and noise_power must have matching shapes.")
+    if frame.size == 0:
+        raise ValueError("Power spectra must not be empty.")
+    if not np.isfinite(threshold):
+        raise ValueError("threshold must be finite.")
+
+    energy_ratio = float(np.sum(frame) / (np.sum(noise) + _EPS))
+    return bool(energy_ratio > float(threshold))
 
 
 def update_noise_estimate(
@@ -60,21 +73,22 @@ def update_noise_estimate(
     frame_power: np.ndarray,
     alpha: float,
 ) -> np.ndarray:
-    """Adapt the noise power spectrum estimate for non-stationary background noise.
+    """Update the noise PSD using first-order exponential smoothing."""
+    current = _as_finite_nonnegative_array(
+        current_noise_power, "current_noise_power"
+    )
+    frame = _as_finite_nonnegative_array(frame_power, "frame_power")
 
-    Args:
-        current_noise_power: 1-D previous noise PSD estimate `N_prev(k)`.
-        frame_power: 1-D power spectrum `|X(k, t)|^2` of a noise-only frame.
-        alpha: Exponential smoothing factor in `[0.0, 1.0]` (higher = slower adaptation).
+    if current.ndim != 1 or frame.ndim != 1:
+        raise ValueError("Noise power arrays must be one-dimensional.")
+    if current.shape != frame.shape:
+        raise ValueError(
+            "current_noise_power and frame_power must have matching shapes."
+        )
+    if current.size == 0:
+        raise ValueError("Noise power arrays must not be empty.")
+    if not np.isfinite(alpha) or not 0.0 <= float(alpha) <= 1.0:
+        raise ValueError("alpha must be a finite value in [0.0, 1.0].")
 
-    Returns:
-        1-D updated noise PSD estimate `N_new(k)` of shape `(num_freq_bins,)`.
-
-    TODO (Member 2 - Audio I/O & Noise Estimation):
-        1. Validate `0.0 <= alpha <= 1.0` and matching array shapes.
-        2. Apply first-order recursive (exponential) smoothing:
-           `updated = alpha * current_noise_power + (1.0 - alpha) * frame_power`.
-        3. Ensure non-negative values with a tiny numerical floor (e.g., `1e-10`).
-    """
-    _ = (current_noise_power, frame_power, alpha)
-    raise NotImplementedError("TODO: Implement update_noise_estimate() in noise_estimation.py")
+    updated = float(alpha) * current + (1.0 - float(alpha)) * frame
+    return np.maximum(updated, _EPS)
