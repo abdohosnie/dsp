@@ -123,10 +123,103 @@ def test_noise_estimation_rejects_invalid_inputs() -> None:
     with pytest.raises(ValueError):
         update_noise_estimate(np.ones(4), np.ones(4), alpha=1.5)
 
-
-@pytest.mark.skip(
-    reason="TODO (Member 3 & Member 4): Implement filters and SNR metrics in app/dsp/filters.py and metrics.py"
-)
 def test_snr_improvement_on_synthetic_noisy_signal() -> None:
-    """Verify spectral subtraction and Wiener filtering improve SNR on noisy audio."""
-    raise NotImplementedError
+    """Verify spectral subtraction and Wiener filtering improve SNR."""
+
+    # 1. Generate a clean speech-like signal
+    sample_rate = 16000
+    duration = 2.0
+    t = np.arange(int(sample_rate * duration)) / sample_rate
+
+    clean = (
+        0.5 * np.sin(2 * np.pi * 200 * t)
+        + 0.3 * np.sin(2 * np.pi * 400 * t)
+        + 0.2 * np.sin(2 * np.pi * 600 * t)
+    ).astype(np.float32)
+
+    # 2. Add Gaussian noise
+    rng = np.random.default_rng(42)
+    noise = rng.normal(0, 0.15, len(clean)).astype(np.float32)
+    noisy = clean + noise
+
+    # 3. Calculate input SNR
+    input_snr = calculate_snr(clean, noisy)
+
+    # 4. STFT
+    frame_size = 512
+    hop_size = 256
+    window = create_window(frame_size, "hann")
+
+    noisy_stft = stft(noisy, frame_size, hop_size, window)
+
+    magnitude = np.abs(noisy_stft)
+    phase = np.angle(noisy_stft)
+
+    # 5. Estimate noise power
+    noise_power = np.mean(magnitude[:, :10] ** 2, axis=1)
+    noise_power = np.maximum(noise_power, 1e-10)
+
+    # 6. Spectral Subtraction
+    enhanced_mag_ss = spectral_subtraction(
+        magnitude,
+        noise_power,
+        over_subtraction=1.0,
+        spectral_floor=0.01,
+    )
+
+    enhanced_stft_ss = enhanced_mag_ss * np.exp(1j * phase)
+
+    enhanced_ss = istft(
+        enhanced_stft_ss,
+        hop_size,
+        window,
+        len(clean),
+    )
+
+    # 7. Wiener Filter
+    enhanced_mag_wiener = wiener_filter(
+        magnitude,
+        noise_power,
+        min_gain=0.01,
+    )
+
+    enhanced_stft_wiener = enhanced_mag_wiener * np.exp(1j * phase)
+
+    enhanced_wiener = istft(
+        enhanced_stft_wiener,
+        hop_size,
+        window,
+        len(clean),
+    )
+
+    # 8. Calculate output SNR
+    output_snr_ss = calculate_snr(clean, enhanced_ss)
+    output_snr_wiener = calculate_snr(clean, enhanced_wiener)
+
+    # 9. Calculate Segmental SNR
+    segmental_snr_ss = calculate_segmental_snr(
+        clean, enhanced_ss, frame_size
+    )
+
+    segmental_snr_wiener = calculate_segmental_snr(
+        clean, enhanced_wiener, frame_size
+    )
+
+    # 10. Assertions
+    print(f"\nInput SNR: {input_snr:.2f} dB")
+    print(f"Spectral Subtraction SNR: {output_snr_ss:.2f} dB")
+    print(f"Wiener Filter SNR: {output_snr_wiener:.2f} dB")
+
+    print(f"Spectral Subtraction SegSNR: {segmental_snr_ss:.2f} dB")
+    print(f"Wiener Filter SegSNR: {segmental_snr_wiener:.2f} dB")
+
+    assert np.isfinite(input_snr)
+    assert np.isfinite(output_snr_ss)
+    assert np.isfinite(output_snr_wiener)
+
+    assert output_snr_ss > input_snr
+    assert output_snr_wiener > input_snr
+
+    assert np.isfinite(segmental_snr_ss)
+    assert np.isfinite(segmental_snr_wiener)
+
