@@ -86,9 +86,9 @@ How to run (no Python, Node.js, or packages required):
 
 1. Double-click SpeechEnhancementDSP.exe
 2. Wait ~2 seconds — your browser opens automatically at http://127.0.0.1:8000
-3. Drop samples\noisy_fan_speech_sample.wav into Audio Input (.wav)
-4. (Optional) Expand "Optional Clean Reference (.wav)" and select samples\clean_speech_sample.wav to see Input/Output SNR & Segmental SNR
-5. Click "Load Schema Defaults" (or pick Spectral Subtraction / Wiener Filter) and click "Enhance Audio"
+3. Drop samples\commentary_noisy_fan.wav (real speech + stationary fan noise) or samples\noisy_fan_speech_sample.wav into Audio Input (.wav)
+4. (Optional) Expand "Optional Clean Reference (.wav)" and select samples\commentary_clean.wav (or samples\clean_speech_sample.wav) to see Input/Output SNR & Segmental SNR
+5. Pick Spectral Subtraction (or Wiener Filter) + Frame Size 2048 / Hop Size 1024 (for 44.1 kHz commentary) or click "Load Schema Defaults" (for 16 kHz sample), then click "Enhance Audio"
 6. Visit http://127.0.0.1:8000/health to inspect all 15 live DSP & API probes.
 
 Close the console window to stop the app.

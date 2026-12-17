@@ -103,6 +103,16 @@ function WaveformCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const [isScrubbing, setIsScrubbing] = useState(false);
+
+  const seekFromClientX = (clientX: number) => {
+    const el = containerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    onSeek(ratio);
+  };
 
   useEffect(() => {
     const el = containerRef.current;
@@ -180,15 +190,7 @@ function WaveformCanvas({
       ctx.fill();
     }
 
-    // Playhead cursor
-    if (progress > 0 && progress < 1) {
-      ctx.strokeStyle = isActive ? "#ffffff" : "#737373";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(playheadX, 4);
-      ctx.lineTo(playheadX, size.height - 4);
-      ctx.stroke();
-    }
+    // Canvas bars only; the interactive draggable playhead pin is rendered as an overlay
   }, [waveform, progress, isActive, size]);
 
   if (!waveform) {
@@ -199,6 +201,8 @@ function WaveformCanvas({
     );
   }
 
+  const clampedPct = Math.max(0, Math.min(1, progress)) * 100;
+
   return (
     <div
       ref={containerRef}
@@ -208,22 +212,64 @@ function WaveformCanvas({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(progress * 100)}
-      onClick={(e) => {
-        const rect = e.currentTarget.getBoundingClientRect();
-        if (rect.width <= 0) return;
-        const ratio = Math.max(
-          0,
-          Math.min(1, (e.clientX - rect.left) / rect.width),
-        );
-        onSeek(ratio);
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setIsScrubbing(true);
+        seekFromClientX(e.clientX);
       }}
+      onPointerMove={(e) => {
+        if (!isScrubbing) return;
+        seekFromClientX(e.clientX);
+      }}
+      onPointerUp={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+        setIsScrubbing(false);
+      }}
+      onPointerCancel={() => setIsScrubbing(false)}
       onKeyDown={(e) => {
         if (e.key === "ArrowRight") onSeek(Math.min(1, progress + 0.05));
         if (e.key === "ArrowLeft") onSeek(Math.max(0, progress - 0.05));
       }}
-      className="h-24 w-full cursor-pointer select-none overflow-hidden rounded-lg bg-black"
+      className={[
+        "group relative h-24 w-full touch-none select-none rounded-lg bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30",
+        isScrubbing ? "cursor-grabbing" : "cursor-pointer",
+      ].join(" ")}
     >
-      <canvas ref={canvasRef} className="block h-full w-full" />
+      <canvas ref={canvasRef} className="block h-full w-full rounded-lg" />
+
+      {/* Draggable Playhead Pin */}
+      <div
+        style={{ left: `${clampedPct}%` }}
+        className="pointer-events-none absolute inset-y-0 -translate-x-1/2"
+      >
+        {/* Vertical playhead line */}
+        <div
+          className={[
+            "mx-auto h-full w-[2px] transition-colors",
+            isActive ? "bg-white" : "bg-neutral-500",
+          ].join(" ")}
+        />
+        {/* Top drag pin knob */}
+        <div
+          className={[
+            "absolute -top-1 left-1/2 h-3 w-3 -translate-x-1/2 rounded-full border transition-transform",
+            isActive
+              ? "border-black bg-white shadow-[0_0_0_2px_rgba(255,255,255,0.25)]"
+              : "border-neutral-900 bg-neutral-400",
+            isScrubbing
+              ? "scale-125 ring-4 ring-white/25"
+              : "group-hover:scale-115",
+          ].join(" ")}
+        />
+        {/* Live timestamp tooltip while dragging */}
+        {isScrubbing && (
+          <div className="absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 font-mono text-[10px] text-white shadow-lg">
+            {formatTime(progress * waveform.duration)}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -405,13 +451,48 @@ export function AudioComparisonPlayer({
     }
   };
 
+  const playSpecificTrack = async (track: TrackKey) => {
+    if (track === "noisy" && !noisyAudioUrl) return;
+    if (track === "enhanced" && !enhancedAudioUrl) return;
+
+    const targetEl = getAudioEl(track);
+    const otherEl = getAudioEl(track === "noisy" ? "enhanced" : "noisy");
+    if (!targetEl) return;
+
+    // If this exact track is already playing, pause it
+    if (activeTrack === track && isPlaying) {
+      targetEl.pause();
+      setIsPlaying(false);
+      return;
+    }
+
+    // Otherwise stop the other track, sync timestamp, and play this track
+    const savedTime = otherEl && isPlaying ? otherEl.currentTime : currentTime;
+    otherEl?.pause();
+    setSelectedTrack(track);
+
+    if (savedTime > 0 && Number.isFinite(targetEl.duration)) {
+      targetEl.currentTime = Math.min(savedTime, targetEl.duration);
+    }
+
+    try {
+      await targetEl.play();
+      setIsPlaying(true);
+    } catch {
+      setIsPlaying(false);
+    }
+  };
+
   const hasAnyAudio = Boolean(noisyAudioUrl || enhancedAudioUrl);
+  const isNoisyPlaying = isPlaying && activeTrack === "noisy";
+  const isEnhancedPlaying = isPlaying && activeTrack === "enhanced";
 
   return (
     <section className="rounded-2xl border border-neutral-800/90 bg-neutral-950 p-4 sm:p-6">
       {/* Hidden native audio elements for synchronized A/B playback */}
       {noisyAudioUrl && (
         <audio
+          key={noisyAudioUrl}
           ref={noisyAudioRef}
           src={noisyAudioUrl}
           preload="auto"
@@ -425,6 +506,7 @@ export function AudioComparisonPlayer({
       )}
       {enhancedAudioUrl && (
         <audio
+          key={enhancedAudioUrl}
           ref={enhancedAudioRef}
           src={enhancedAudioUrl}
           preload="auto"
@@ -470,13 +552,13 @@ export function AudioComparisonPlayer({
 
       {/* Synchronized A/B Transport Bar */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-900 bg-black px-3 py-2.5">
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             disabled={!hasAnyAudio}
             onClick={togglePlay}
             aria-label={isPlaying ? "Pause audio" : "Play audio"}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-black transition hover:bg-neutral-200 disabled:cursor-not-allowed disabled:bg-neutral-900 disabled:text-neutral-600"
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white text-black transition hover:bg-neutral-200 disabled:cursor-not-allowed disabled:bg-neutral-900 disabled:text-neutral-600"
           >
             <HugeiconsIcon
               icon={isPlaying ? PauseIcon : PlayIcon}
@@ -491,6 +573,26 @@ export function AudioComparisonPlayer({
               ? `${formatTime(currentTime)} / ${formatTime(activeDuration)}`
               : "— / —"}
           </span>
+
+          {hasAnyAudio && (
+            <span
+              className={[
+                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px]",
+                isPlaying
+                  ? "border-emerald-900 bg-emerald-950/60 text-emerald-400"
+                  : "border-neutral-800 bg-neutral-950 text-neutral-400",
+              ].join(" ")}
+            >
+              <span
+                className={[
+                  "h-1.5 w-1.5 rounded-full",
+                  isPlaying ? "animate-pulse bg-emerald-400" : "bg-neutral-500",
+                ].join(" ")}
+              />
+              {isPlaying ? "Playing:" : "Active:"}{" "}
+              {activeTrack === "enhanced" ? "Enhanced (B)" : "Noisy (A)"}
+            </span>
+          )}
         </div>
 
         <div className="inline-flex rounded-lg border border-neutral-800 bg-neutral-950 p-0.5 text-xs">
@@ -499,7 +601,7 @@ export function AudioComparisonPlayer({
             disabled={!noisyAudioUrl}
             onClick={() => void switchTrack("noisy")}
             className={[
-              "rounded-md px-2.5 py-1 font-medium transition disabled:cursor-not-allowed disabled:opacity-40",
+              "cursor-pointer rounded-md px-2.5 py-1 font-medium transition disabled:cursor-not-allowed disabled:opacity-40",
               activeTrack === "noisy" && noisyAudioUrl
                 ? "bg-white text-black"
                 : "text-neutral-400 hover:text-white",
@@ -512,7 +614,7 @@ export function AudioComparisonPlayer({
             disabled={!enhancedAudioUrl}
             onClick={() => void switchTrack("enhanced")}
             className={[
-              "rounded-md px-2.5 py-1 font-medium transition disabled:cursor-not-allowed disabled:opacity-40",
+              "cursor-pointer rounded-md px-2.5 py-1 font-medium transition disabled:cursor-not-allowed disabled:opacity-40",
               activeTrack === "enhanced" && enhancedAudioUrl
                 ? "bg-white text-black"
                 : "text-neutral-400 hover:text-white",
@@ -523,25 +625,56 @@ export function AudioComparisonPlayer({
         </div>
       </div>
 
-      {/* Dual Interactive Waveforms */}
+      {/* Dual Interactive Waveforms with Dedicated Per-Card Play Buttons */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
         <div
           className={[
             "flex min-w-0 flex-col gap-2.5 rounded-xl border bg-black p-3.5 transition sm:p-4",
-            activeTrack === "noisy" && noisyAudioUrl
-              ? "border-neutral-600"
-              : "border-neutral-900",
+            isNoisyPlaying
+              ? "border-emerald-500/70"
+              : activeTrack === "noisy" && noisyAudioUrl
+                ? "border-neutral-600"
+                : "border-neutral-900",
           ].join(" ")}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium uppercase tracking-wider text-neutral-400">
-              Noisy Input (A)
-            </span>
-            {noisyWave && (
-              <span className="font-mono text-[11px] text-neutral-500">
-                {formatTime(noisyWave.duration)}
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                disabled={!noisyAudioUrl}
+                onClick={() => void playSpecificTrack("noisy")}
+                aria-label={isNoisyPlaying ? "Pause Noisy Input" : "Play Noisy Input"}
+                className={[
+                  "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border transition disabled:cursor-not-allowed disabled:opacity-35",
+                  isNoisyPlaying
+                    ? "border-white bg-white text-black"
+                    : "border-neutral-700 bg-neutral-950 text-white hover:border-white",
+                ].join(" ")}
+              >
+                <HugeiconsIcon
+                  icon={isNoisyPlaying ? PauseIcon : PlayIcon}
+                  size={13}
+                  strokeWidth={2}
+                  shapeRendering="geometricPrecision"
+                />
+              </button>
+              <span className="truncate text-xs font-medium uppercase tracking-wider text-neutral-300">
+                Noisy Input (A)
               </span>
-            )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {isNoisyPlaying && (
+                <span className="rounded-full border border-emerald-900 bg-emerald-950/60 px-2 py-0.5 font-mono text-[10px] text-emerald-400">
+                  PLAYING
+                </span>
+              )}
+              {noisyWave && (
+                <span className="font-mono text-[11px] text-neutral-500">
+                  {formatTime(noisyWave.duration)}
+                </span>
+              )}
+            </div>
           </div>
           <WaveformCanvas
             waveform={noisyWave}
@@ -555,21 +688,60 @@ export function AudioComparisonPlayer({
         <div
           className={[
             "flex min-w-0 flex-col gap-2.5 rounded-xl border bg-black p-3.5 transition sm:p-4",
-            activeTrack === "enhanced" && enhancedAudioUrl
-              ? "border-neutral-600"
-              : "border-neutral-900",
+            isEnhancedPlaying
+              ? "border-emerald-500/70"
+              : activeTrack === "enhanced" && enhancedAudioUrl
+                ? "border-neutral-600"
+                : "border-neutral-900",
           ].join(" ")}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-xs font-medium uppercase tracking-wider text-neutral-400">
-              Enhanced Output (B)
-              {methodLabel ? ` · ${methodLabel.replace("_", " ")}` : ""}
-            </span>
-            {enhancedWave && (
-              <span className="font-mono text-[11px] text-neutral-500">
-                {formatTime(enhancedWave.duration)}
-              </span>
-            )}
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                disabled={!enhancedAudioUrl}
+                onClick={() => void playSpecificTrack("enhanced")}
+                aria-label={
+                  isEnhancedPlaying ? "Pause Enhanced Output" : "Play Enhanced Output"
+                }
+                className={[
+                  "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border transition disabled:cursor-not-allowed disabled:opacity-35",
+                  isEnhancedPlaying
+                    ? "border-white bg-white text-black"
+                    : "border-neutral-700 bg-neutral-950 text-white hover:border-white",
+                ].join(" ")}
+              >
+                <HugeiconsIcon
+                  icon={isEnhancedPlaying ? PauseIcon : PlayIcon}
+                  size={13}
+                  strokeWidth={2}
+                  shapeRendering="geometricPrecision"
+                />
+              </button>
+              <div className="flex min-w-0 flex-col">
+                <span className="truncate text-xs font-medium uppercase tracking-wider text-neutral-300">
+                  Enhanced Output (B)
+                </span>
+                {methodLabel && (
+                  <span className="truncate font-mono text-[10px] text-neutral-500">
+                    {methodLabel.replace("_", " ")}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              {isEnhancedPlaying && (
+                <span className="rounded-full border border-emerald-900 bg-emerald-950/60 px-2 py-0.5 font-mono text-[10px] text-emerald-400">
+                  PLAYING
+                </span>
+              )}
+              {enhancedWave && (
+                <span className="font-mono text-[11px] text-neutral-500">
+                  {formatTime(enhancedWave.duration)}
+                </span>
+              )}
+            </div>
           </div>
           <WaveformCanvas
             waveform={enhancedWave}
