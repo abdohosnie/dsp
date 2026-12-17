@@ -12,18 +12,22 @@ def create_window(frame_size: int, window_type: str = "hann") -> np.ndarray:
 
     Returns:
         1-D `np.ndarray` of shape `(frame_size,)` and dtype `np.float32`.
-
-    TODO (Member 1 - STFT & Reconstruction):
-        1. Validate `frame_size > 0` and normalize `window_type.lower()`.
-        2. Construct sample index array `n = np.arange(frame_size, dtype=np.float64)`.
-        3. Implement periodic/symmetric window formulas from scratch (do NOT use `scipy.signal.get_window`):
-           - Hann:    `0.5 - 0.5 * np.cos(2.0 * np.pi * n / frame_size)` (periodic for COLA)
-           - Hamming: `0.54 - 0.46 * np.cos(2.0 * np.pi * n / frame_size)`
-        4. Raise `ValueError` for unsupported `window_type`.
-        5. Return window cast to `np.float32`.
     """
-    _ = (frame_size, window_type)
-    raise NotImplementedError("TODO: Implement create_window() in stft.py")
+    if frame_size <= 0:
+        raise ValueError("frame_size must be greater than zero.")
+
+    n = np.arange(frame_size, dtype=np.float64)
+    cosine = np.cos(2.0 * np.pi * n / frame_size)
+
+    name = window_type.lower()
+    if name == "hann":
+        window = 0.5 - 0.5 * cosine
+    elif name == "hamming":
+        window = 0.54 - 0.46 * cosine
+    else:
+        raise ValueError(f"Unsupported window_type: {window_type!r}")
+
+    return window.astype(np.float32)
 
 
 def stft(
@@ -43,18 +47,30 @@ def stft(
     Returns:
         2-D complex `np.ndarray` of shape `(num_freq_bins, num_frames)` where
         `num_freq_bins = frame_size // 2 + 1`.
-
-    TODO (Member 1 - STFT & Reconstruction):
-        1. Validate `signal.ndim == 1`, `len(window) == frame_size`, and `0 < hop_size <= frame_size`.
-        2. Pad the end (and optionally start) of `signal` with zeros so all samples
-           are covered evenly by the last frame.
-        3. Slice overlapping frames of length `frame_size` stepped by `hop_size`.
-        4. Multiply each frame element-wise by `window`.
-        5. Compute `np.fft.rfft(windowed_frame, n=frame_size)` for each frame.
-        6. Stack frames into a 2-D complex array of shape `(frame_size // 2 + 1, num_frames)`.
     """
-    _ = (signal, frame_size, hop_size, window)
-    raise NotImplementedError("TODO: Implement stft() in stft.py")
+    signal = np.asarray(signal, dtype=np.float64)
+    window = np.asarray(window, dtype=np.float64)
+    if signal.ndim != 1 or signal.size == 0:
+        raise ValueError("signal must be a non-empty 1-D array.")
+    if window.shape != (frame_size,):
+        raise ValueError("window must be 1-D with length frame_size.")
+    if not 0 < hop_size <= frame_size:
+        raise ValueError("hop_size must satisfy 0 < hop_size <= frame_size.")
+
+    # Pad both ends so edge samples get the same frame overlap as middle ones.
+    # istft() removes the same leading padding.
+    pad = frame_size - hop_size
+    covered = signal.size + 2 * pad
+    num_frames = 1 + max(0, -(-(covered - frame_size) // hop_size))  # ceil
+    total = (num_frames - 1) * hop_size + frame_size
+    padded = np.pad(signal, (pad, total - pad - signal.size))
+
+    result = np.empty((frame_size // 2 + 1, num_frames), dtype=np.complex128)
+    for t in range(num_frames):
+        start = t * hop_size
+        frame = padded[start : start + frame_size] * window
+        result[:, t] = np.fft.rfft(frame, n=frame_size)
+    return result
 
 
 def istft(
@@ -73,17 +89,32 @@ def istft(
 
     Returns:
         1-D reconstructed time-domain signal of shape `(original_length,)` as `np.float32`.
-
-    TODO (Member 1 - STFT & Reconstruction):
-        1. Derive `frame_size = len(window)` and `num_frames = stft_matrix.shape[1]`.
-        2. Allocate an output buffer and a window-squared normalization buffer of length
-           `(num_frames - 1) * hop_size + frame_size`.
-        3. For each frame `t`:
-           - Compute `time_frame = np.fft.irfft(stft_matrix[:, t], n=frame_size)`.
-           - Apply synthesis window `time_frame * window` and accumulate into output buffer.
-           - Accumulate `window ** 2` into the normalization buffer at the same slice.
-        4. Normalize output by dividing where `norm_buffer > 1e-8` (COLA normalization).
-        5. Trim to `original_length` and return as `np.float32`.
     """
-    _ = (stft_matrix, hop_size, window, original_length)
-    raise NotImplementedError("TODO: Implement istft() in stft.py")
+    window = np.asarray(window, dtype=np.float64)
+    if window.ndim != 1 or window.size == 0:
+        raise ValueError("window must be a non-empty 1-D array.")
+    frame_size = window.size
+    if stft_matrix.ndim != 2 or stft_matrix.shape[0] != frame_size // 2 + 1:
+        raise ValueError("stft_matrix must have frame_size // 2 + 1 rows.")
+    if not 0 < hop_size <= frame_size:
+        raise ValueError("hop_size must satisfy 0 < hop_size <= frame_size.")
+    if original_length < 0:
+        raise ValueError("original_length must not be negative.")
+
+    num_frames = stft_matrix.shape[1]
+    total = (num_frames - 1) * hop_size + frame_size
+    output = np.zeros(total)
+    norm = np.zeros(total)
+    for t in range(num_frames):
+        start = t * hop_size
+        frame = np.fft.irfft(stft_matrix[:, t], n=frame_size)
+        output[start : start + frame_size] += frame * window
+        norm[start : start + frame_size] += window**2
+
+    valid = norm > 1e-8
+    output[valid] /= norm[valid]
+
+    # Skip the leading padding added by stft().
+    pad = frame_size - hop_size
+    result = output[pad : pad + original_length]
+    return np.pad(result, (0, original_length - result.size)).astype(np.float32)

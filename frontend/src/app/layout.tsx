@@ -13,7 +13,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark h-full antialiased" suppressHydrationWarning>
+    <html
+      lang="en"
+      className="dark h-full antialiased"
+      suppressHydrationWarning
+    >
       <body
         suppressHydrationWarning
         className="min-h-full overflow-x-hidden bg-black font-sans text-white selection:bg-white selection:text-black"

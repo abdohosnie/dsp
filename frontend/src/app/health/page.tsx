@@ -187,7 +187,7 @@ export default function HealthPage() {
               <h2 className="text-sm font-medium text-red-200">
                 FastAPI Backend Unreachable
               </h2>
-              <p className="break-words text-xs text-red-300/90">
+              <p className="wrap-break-word text-xs text-red-300/90">
                 {report.connectionError}
               </p>
               <div className="rounded-xl border border-red-900/50 bg-black/70 px-3 py-2 font-mono text-xs text-neutral-300">
@@ -245,7 +245,7 @@ export default function HealthPage() {
                     </div>
 
                     {item.error && (
-                      <div className="mt-2.5 rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 font-mono text-xs text-neutral-300 break-words">
+                      <div className="mt-2.5 rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 font-mono text-xs text-neutral-300 wrap-break-word">
                         {item.error}
                       </div>
                     )}
@@ -260,7 +260,9 @@ export default function HealthPage() {
       {report && (
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-900 pt-4 font-mono text-[11px] text-neutral-500">
           <span>Target: {report.backendUrl}/health</span>
-          <span>Last checked: {new Date(report.timestamp).toLocaleTimeString()}</span>
+          <span>
+            Last checked: {new Date(report.timestamp).toLocaleTimeString()}
+          </span>
         </footer>
       )}
     </main>

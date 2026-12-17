@@ -16,14 +16,26 @@ from app.dsp.noise_estimation import (
     estimate_initial_noise,
     update_noise_estimate,
 )
+from app.dsp.stft import create_window, istft, stft
 
 
-@pytest.mark.skip(
-    reason="TODO (Member 1): Implement create_window, stft, and istft in app/dsp/stft.py"
-)
-def test_stft_istft_reconstruction() -> None:
+@pytest.mark.parametrize("window_type", ["hann", "hamming"])
+@pytest.mark.parametrize("frame_size, hop_size", [(256, 128), (512, 256), (512, 128)])
+def test_stft_istft_reconstruction(
+    window_type: str, frame_size: int, hop_size: int
+) -> None:
     """Verify STFT -> iSTFT achieves near-perfect signal reconstruction."""
-    raise NotImplementedError
+    # An odd length that does not divide evenly into frames.
+    signal = np.random.default_rng(0).uniform(-1.0, 1.0, 4001).astype(np.float32)
+    window = create_window(frame_size, window_type)
+
+    spectrum = stft(signal, frame_size, hop_size, window)
+    restored = istft(spectrum, hop_size, window, len(signal))
+
+    assert spectrum.shape[0] == frame_size // 2 + 1
+    assert restored.dtype == np.float32
+    assert restored.shape == signal.shape
+    np.testing.assert_allclose(restored, signal, atol=1e-5)
 
 
 def test_noise_estimation_adaptation() -> None:
