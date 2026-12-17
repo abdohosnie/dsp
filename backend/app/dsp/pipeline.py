@@ -18,8 +18,9 @@ from app.dsp.noise_estimation import (
 from app.dsp.filters import spectral_subtraction, wiener_filter
 
 
-# VAD threshold: minimum frame-to-noise power ratio.
-VAD_THRESHOLD = 3.0
+# VAD threshold: minimum frame-to-noise power ratio (~1.76 dB above noise floor)
+# so quiet speech onsets are not mistaken for noise and subtracted.
+VAD_THRESHOLD = 1.5
 
 
 def run_enhancement_pipeline(

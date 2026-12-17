@@ -36,6 +36,7 @@ next-env.d.ts
 # Audio test artifacts (keep small committed fixtures in dedicated folders if needed)
 *.wav
 !backend/tests/fixtures/*.wav
+!samples/*.wav
 
 # IDE / OS
 .vscode/

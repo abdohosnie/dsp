@@ -1,11 +1,15 @@
 """FastAPI routes for speech enhancement and objective evaluation."""
 
+import base64
+import time
 from typing import Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from pydantic import ValidationError
 
 from app.api.security import validate_wav_upload
+from app.dsp.io_utils import load_wav
+from app.dsp.metrics import calculate_segmental_snr, calculate_snr
 from app.dsp.pipeline import run_enhancement_pipeline
 from app.schemas.audio import (
     EnhancementParams,
@@ -20,24 +24,16 @@ router = APIRouter(prefix="/api", tags=["speech-enhancement"])
 
 @router.post("/enhance", response_model=EnhancementResponse)
 async def enhance_audio(
-    file: UploadFile = File(..., description="Noisy single-channel or stereo .wav file."),
+    file: UploadFile = File(
+        ..., description="Noisy single-channel or stereo .wav file."
+    ),
     method: Literal["wiener", "spectral_subtraction"] = Form(default="wiener"),
     frame_size: int = Form(default=512),
     hop_size: int = Form(default=256),
     alpha: float = Form(default=0.9),
     spectral_floor: float = Form(default=0.05),
 ) -> EnhancementResponse:
-    """Enhance a noisy .wav audio file using the selected DSP algorithm.
-
-    Input validation (WAV extension, MIME type, 25 MB size cap, RIFF/WAVE magic bytes,
-    and Pydantic `EnhancementParams` constraints) is enforced before the DSP pipeline runs.
-
-    TODO (Member 5 - Web App & APIs):
-        1. Call `enhanced_bytes, metrics_dict = run_enhancement_pipeline(file_bytes, params)`.
-        2. Encode `enhanced_bytes` as base64 (`base64.b64encode(enhanced_bytes).decode("ascii")`).
-        3. Return `EnhancementResponse(audio_base64=..., metrics=EvaluationMetrics(**metrics_dict))`.
-        4. Catch `ValueError` from `load_wav` / DSP validation and return HTTP 400.
-    """
+    """Enhance a noisy .wav audio file using the selected DSP algorithm."""
     file_bytes = await validate_wav_upload(file, field_name="file")
 
     try:
@@ -54,10 +50,19 @@ async def enhance_audio(
             detail=exc.errors(include_url=False),
         ) from exc
 
-    _ = (file_bytes, params, run_enhancement_pipeline)
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="TODO: Implement POST /api/enhance endpoint.",
+    try:
+        enhanced_bytes, metrics_dict = run_enhancement_pipeline(
+            file_bytes, params
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    return EnhancementResponse(
+        audio_base64=base64.b64encode(enhanced_bytes).decode("ascii"),
+        metrics=EvaluationMetrics(**metrics_dict),
     )
 
 
@@ -65,23 +70,12 @@ async def enhance_audio(
 async def evaluate_audio(
     clean_file: UploadFile = File(..., description="Clean reference .wav file."),
     noisy_file: UploadFile = File(..., description="Noisy input .wav file."),
-    enhanced_file: UploadFile = File(..., description="Enhanced output .wav file."),
+    enhanced_file: UploadFile = File(
+        ..., description="Enhanced output .wav file."
+    ),
     frame_size: int = Form(default=512, ge=MIN_FRAME_SIZE, le=MAX_FRAME_SIZE),
 ) -> EvaluationMetrics:
-    """Compute objective SNR and Segmental SNR metrics for an enhancement run.
-
-    Input validation (WAV extension, MIME type, 25 MB size cap, RIFF/WAVE magic bytes,
-    and power-of-2 `frame_size`) is enforced on all three uploaded files.
-
-    TODO (Member 5 - Web App & APIs):
-        1. Load all three signals via `app.dsp.io_utils.load_wav()`.
-        2. Verify matching sample rates and align/truncate signals to equal length if needed.
-        3. Compute:
-           - `input_snr_db = calculate_snr(clean, noisy)`
-           - `output_snr_db = calculate_snr(clean, enhanced)`
-           - `segmental_snr_db = calculate_segmental_snr(clean, enhanced, frame_size=frame_size)`
-        4. Measure evaluation timing (`processing_time_ms`) and return `EvaluationMetrics`.
-    """
+    """Compute objective SNR and Segmental SNR metrics for an enhancement run."""
     if frame_size <= 0 or (frame_size & (frame_size - 1)) != 0:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -94,8 +88,33 @@ async def evaluate_audio(
         enhanced_file, field_name="enhanced_file"
     )
 
-    _ = (clean_bytes, noisy_bytes, enhanced_bytes, frame_size)
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="TODO: Implement POST /api/evaluate endpoint.",
+    start_time = time.perf_counter()
+    try:
+        clean_sr, clean_sig = load_wav(clean_bytes)
+        noisy_sr, noisy_sig = load_wav(noisy_bytes)
+        enhanced_sr, enhanced_sig = load_wav(enhanced_bytes)
+
+        if not (clean_sr == noisy_sr == enhanced_sr):
+            raise ValueError(
+                f"Sample rates must match (clean={clean_sr} Hz, "
+                f"noisy={noisy_sr} Hz, enhanced={enhanced_sr} Hz)."
+            )
+
+        input_snr_db = calculate_snr(clean_sig, noisy_sig)
+        output_snr_db = calculate_snr(clean_sig, enhanced_sig)
+        segmental_snr_db = calculate_segmental_snr(
+            clean_sig, enhanced_sig, frame_size=frame_size
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    processing_time_ms = (time.perf_counter() - start_time) * 1000.0
+    return EvaluationMetrics(
+        input_snr_db=input_snr_db,
+        output_snr_db=output_snr_db,
+        segmental_snr_db=segmental_snr_db,
+        processing_time_ms=processing_time_ms,
     )
