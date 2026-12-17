@@ -9,8 +9,11 @@ import type {
   EvaluationMetrics,
 } from "@/types/dsp";
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
+const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
+
+export const API_BASE_URL = IS_STATIC_EXPORT
+  ? ""
+  : (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000");
 
 const REQUEST_TIMEOUT_MS = 30_000;
 

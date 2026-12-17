@@ -4,12 +4,14 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 import io
 import os
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from scipy.io import wavfile
 
 from app.api.routes import router as api_router
@@ -206,8 +208,8 @@ def _collect_health_checks() -> list[dict[str, Any]]:
         ),
     ]
 
-    # Inspect route source for HTTP_501_NOT_IMPLEMENTED stubs without executing upload handlers
-    import inspect
+    # Inspect route bytecode names for HTTP_501_NOT_IMPLEMENTED stubs
+    # (works both in source dev mode and inside frozen PyInstaller executables).
     from app.api import routes as api_routes_module
 
     for route_name, endpoint_fn in (
@@ -215,8 +217,7 @@ def _collect_health_checks() -> list[dict[str, Any]]:
         ("POST /api/evaluate", api_routes_module.evaluate_audio),
     ):
         try:
-            src = inspect.getsource(endpoint_fn)
-            if "HTTP_501_NOT_IMPLEMENTED" in src:
+            if "HTTP_501_NOT_IMPLEMENTED" in endpoint_fn.__code__.co_names:
                 checks.append(
                     {
                         "name": route_name,
@@ -250,9 +251,8 @@ def _collect_health_checks() -> list[dict[str, Any]]:
     return checks
 
 
-@app.get("/health", tags=["health"])
-async def health_check() -> dict[str, Any]:
-    """Return service health status and live per-function implementation diagnostics."""
+def _build_health_payload(request: Request) -> dict[str, Any]:
+    """Build the live health & DSP probe report payload."""
     checks = _collect_health_checks()
     summary = {
         "total": len(checks),
@@ -262,9 +262,81 @@ async def health_check() -> dict[str, Any]:
         ),
         "error": sum(1 for c in checks if c["status"] == "error"),
     }
+    base_url = str(request.base_url).rstrip("/")
     return {
+        "reachable": True,
+        "backendUrl": base_url,
         "status": "ok",
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "summary": summary,
         "checks": checks,
+        "connectionError": None,
     }
+
+
+def _get_frontend_dist_dir() -> Path | None:
+    raw = os.getenv("FRONTEND_DIST_DIR", "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    return path if path.is_dir() else None
+
+
+@app.get("/api/health", tags=["health"])
+async def api_health_check(request: Request) -> dict[str, Any]:
+    """Return live service health and per-function DSP diagnostics as JSON."""
+    return _build_health_payload(request)
+
+
+@app.get("/health", tags=["health"])
+async def health_check(request: Request):
+    """Serve the `/health` HTML dashboard in standalone mode, or JSON for API clients."""
+    frontend_dist = _get_frontend_dist_dir()
+    accept = request.headers.get("accept", "")
+    if frontend_dist is not None and "text/html" in accept:
+        for candidate in (
+            frontend_dist / "health" / "index.html",
+            frontend_dist / "health.html",
+        ):
+            if candidate.is_file():
+                return FileResponse(candidate)
+
+    return _build_health_payload(request)
+
+
+# Mount bundled static Next.js frontend when running as a standalone desktop executable
+_frontend_dist = _get_frontend_dist_dir()
+if _frontend_dist is not None:
+    _next_static = _frontend_dist / "_next"
+    if _next_static.is_dir():
+        app.mount(
+            "/_next",
+            StaticFiles(directory=str(_next_static)),
+            name="next-static",
+        )
+
+    @app.get("/", include_in_schema=False)
+    async def serve_frontend_index() -> FileResponse:
+        return FileResponse(_frontend_dist / "index.html")
+
+    @app.get("/{asset_path:path}", include_in_schema=False)
+    async def serve_frontend_asset(asset_path: str):
+        # Never shadow API endpoints
+        if asset_path.startswith("api/"):
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content={"detail": "Not Found"},
+            )
+        candidate = (_frontend_dist / asset_path).resolve()
+        dist_root = _frontend_dist.resolve()
+        if (
+            str(candidate).startswith(str(dist_root))
+            and candidate.is_file()
+        ):
+            return FileResponse(candidate)
+        if (
+            str(candidate).startswith(str(dist_root))
+            and (candidate / "index.html").is_file()
+        ):
+            return FileResponse(candidate / "index.html")
+        return FileResponse(_frontend_dist / "index.html")

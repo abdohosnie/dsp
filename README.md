@@ -4,7 +4,23 @@ A university Digital Signal Processing (DSP) monorepo implementing **single-chan
 
 ---
 
-## Quick Start — How to Run Locally
+## Quick Start — How to Run
+
+### Option A: Standalone Windows Executable (No Python or Node.js Required)
+
+1. Open the release folder (`dist_release/`) containing `SpeechEnhancementDSP.exe` and `samples/`.
+2. **Double-click `SpeechEnhancementDSP.exe`** — the app starts locally and automatically opens the full workbench in your browser at `http://127.0.0.1:8000`.
+3. Drop `samples/noisy_fan_speech_sample.wav` into **Audio Input (.wav)**, optionally load `samples/clean_speech_sample.wav` as the clean reference for SNR metrics, click **Load Schema Defaults**, and click **Enhance Audio**.
+
+To rebuild the standalone `.exe` from source (Windows PowerShell):
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build_exe.ps1
+```
+This exports the static Next.js frontend, bundles it into `dist_release/SpeechEnhancementDSP.exe` via PyInstaller, and copies `samples/` + `RUN_ME.txt` alongside it.
+
+---
+
+### Option B: Run Locally in Dev Mode (2 Terminals)
 
 > [!IMPORTANT]
 > **This is a monorepo (`backend/` + `frontend/`).**
