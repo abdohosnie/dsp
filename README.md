@@ -70,6 +70,7 @@ pnpm dev
 > All core DSP algorithms **must be implemented from scratch using NumPy**.
 
 - **No prebuilt denoising or audio-processing libraries**: Do **not** install or import `noisereduce`, `librosa`, `pydub`, `torchaudio`, `soundfile`, `scipy.signal.wiener`, `scipy.signal.stft`, or similar high-level audio/DSP toolkits.
+- **No `numpy.fft` inside the solution**: Core FFT/IFFT is implemented from scratch (iterative radix-2 Cooley-Tukey in `stft.py`); `numpy.fft` is used **only** inside `tests/test_dsp.py` to verify accuracy.
 - **Strictly allowed backend dependencies**:
   - `fastapi`, `uvicorn[standard]`, `python-multipart` (API server & file upload)
   - `numpy` (all DSP math, FFTs, windowing, filtering, and SNR computation)
@@ -104,6 +105,9 @@ Both the frontend and backend enforce strict input guardrails:
 dsp/
 ├── README.md
 ├── .gitignore
+├── samples/                         # Demo WAV files (clean + stationary fan noise)
+│   ├── clean_speech_sample.wav
+│   └── noisy_fan_speech_sample.wav
 ├── backend/
 │   ├── requirements.txt
 │   ├── app/
@@ -149,15 +153,15 @@ dsp/
 
 ## Team Task Breakdown (5 Members)
 
-All `TODO (Member N)` markers in the codebase are balanced across all 5 members. As you implement your functions, open `http://localhost:3000/health` and click **Re-run Probes** to watch your module flip from `Not Implemented` to `Ready`:
+All core modules are mapped clearly to each team member below. Open `http://localhost:3000/health` and click **Re-run Probes** to inspect the live status of all 15 DSP functions & API endpoints:
 
-| Member | Role | Assigned Files | Task Checklist |
-| :--- | :--- | :--- | :--- |
-| **Member 1** | STFT & Reconstruction | `backend/app/dsp/stft.py`<br>`backend/tests/test_dsp.py` | - Implement Hann & Hamming windows from scratch (`create_window`)<br>- Implement `stft()` (zero-padding, framing, windowing, `np.fft.rfft`)<br>- Implement Overlap-Add `istft()` with COLA window normalization<br>- Pass `test_stft_istft_reconstruction` |
-| **Member 2** | Audio I/O & Noise Estimation | `backend/app/dsp/io_utils.py`<br>`backend/app/dsp/noise_estimation.py`<br>`backend/tests/test_dsp.py` | - Read `.wav` bytes via `scipy.io.wavfile.read`, downmix stereo to mono, normalize to `float32 [-1.0, 1.0]`<br>- Prevent clipping and write 16-bit PCM `.wav` bytes via `scipy.io.wavfile.write`<br>- Implement `estimate_initial_noise()`, `detect_voice_activity()`, and `update_noise_estimate()`<br>- Pass `test_noise_estimation_adaptation` |
-| **Member 3** | Enhancement Filters | `backend/app/dsp/filters.py`<br>`backend/tests/test_dsp.py` | - Implement Boll's `spectral_subtraction()` with over-subtraction factor and spectral floor<br>- Implement `wiener_filter()` with a-posteriori / a-priori SNR gain per bin and minimum gain floor<br>- Verify filter SNR gains in `test_snr_improvement_on_synthetic_noisy_signal` |
-| **Member 4** | Metrics & DSP Pipeline | `backend/app/dsp/metrics.py`<br>`backend/app/dsp/pipeline.py`<br>`backend/tests/test_dsp.py` | - Implement global `calculate_snr()` and frame-level `calculate_segmental_snr()`<br>- Wire `load_wav` → `stft` → `noise_estimation` → filter → `istft` → `save_wav` in `run_enhancement_pipeline()` with latency timing (`processing_time_ms`)<br>- Complete `test_snr_improvement_on_synthetic_noisy_signal` |
-| **Member 5** | Web App & APIs | `backend/app/api/routes.py`<br>`frontend/` | - Wire `run_enhancement_pipeline()` and `metrics.py` into `POST /api/enhance` and `POST /api/evaluate` (upload & parameter validation already wired)<br>- Interactive Next.js workbench, custom monochrome UI kit (`components/ui/`), `/health` diagnostics dashboard, and `src/lib/api.ts` are complete |
+| Member | Name & Student ID | Role | Assigned Files | Contributions / Task Checklist |
+| :--- | :--- | :--- | :--- | :--- |
+| **Member 1** | **Seif Sayed Mohamed Alnawawy**<br>`2023170286` | STFT & Reconstruction | `backend/app/dsp/stft.py`<br>`backend/tests/test_dsp.py` | - Implemented Hann & Hamming windows from scratch (`create_window`)<br>- Implemented `stft()` & Overlap-Add `istft()` with COLA normalization and from-scratch radix-2 Cooley-Tukey FFT/IFFT<br>- Verified reconstruction (`test_stft_istft_reconstruction`) & FFT accuracy |
+| **Member 2** | **Mohammed Gamal Sabri**<br>`2023170487` | Audio I/O & Noise Estimation | `backend/app/dsp/io_utils.py`<br>`backend/app/dsp/noise_estimation.py`<br>`backend/tests/test_dsp.py` | - Implemented `load_wav()` (stereo-to-mono downmix, `float32 [-1.0, 1.0]` normalization) and `save_wav()` (anti-clipping 16-bit PCM WAV)<br>- Implemented `estimate_initial_noise()`, `detect_voice_activity()`, and `update_noise_estimate()`<br>- Added & passed WAV I/O and noise adaptation unit tests |
+| **Member 3** | **Muhammad Abd ElGhaffar Abbas ElSobky**<br>`2023170514` | Enhancement Filters | `backend/app/dsp/filters.py`<br>`backend/tests/test_dsp.py` | - Implemented Boll's `spectral_subtraction()` with over-subtraction factor and spectral floor<br>- Implemented `wiener_filter()` with a-posteriori / a-priori SNR gain per bin and minimum gain floor |
+| **Member 4** | **Baraa Abdullah Fathy Othman**<br>`2023170135` | Metrics & DSP Pipeline | `backend/app/dsp/metrics.py`<br>`backend/app/dsp/pipeline.py`<br>`backend/tests/test_dsp.py` | - Implemented global `calculate_snr()` and frame-level `calculate_segmental_snr()`<br>- Wired `load_wav` → `stft` → `noise_estimation` → filter → `istft` → `save_wav` in `run_enhancement_pipeline()` with latency timing (`processing_time_ms`)<br>- Verified SNR improvement on noisy synthetic signals |
+| **Member 5** | **Abdelrahman Hosnie**<br>`2021170290` | Web App & APIs | `backend/app/api/routes.py`<br>`backend/app/api/security.py`<br>`frontend/` | - Implemented `POST /api/enhance` and `POST /api/evaluate` with WAV magic-byte/size validation, Pydantic constraints, and rate limiting<br>- Built the responsive Next.js workbench, custom monochrome UI kit (`components/ui/`), live `/health` diagnostics dashboard, and `src/lib/api.ts` |
 
 ---
 
